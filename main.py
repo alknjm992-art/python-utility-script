@@ -280,4 +280,248 @@ def percent_change(old: float, new: float) -> float:
 def round_half_up(value: float, digits: int = 2) -> float:
     """تقريب لأقرب قيمة (نصف لأعلى)."""
     factor = 10 ** digits
-    return math.floor(value * factor + 0.5) / factor
+    return math.floor(value * factor + 0.5) / factor"""python-utility-script (continued)
+
+Additional utility functions: file operations, JSON helpers, retry logic,
+timing utilities, dict helpers, string chunking, secret masking, parsing,
+and a simple demo main block.
+"""
+
+# ---------------------------------------------------------------------------
+# File helpers
+# ---------------------------------------------------------------------------
+
+
+def ensure_dir(path: str) -> None:
+    """إنشاء مجلد إن لم يكن موجودًا (لا يرفع خطأ إذا كان موجودًا)."""
+    os.makedirs(path, exist_ok=True)
+
+
+def read_text(path: str, encoding: str = "utf-8") -> str:
+    """قراءة ملف نصي وإرجاعه."""
+    with open(path, encoding=encoding) as f:
+        return f.read()
+
+
+def write_text(path: str, content: str, encoding: str = "utf-8") -> None:
+    """كتابة نص إلى ملف (ينشئ المجلدات تلقائيًا)."""
+    ensure_dir(os.path.dirname(path) or ".")
+    with open(path, "w", encoding=encoding) as f:
+        f.write(content)
+
+
+# ---------------------------------------------------------------------------
+# JSON helpers
+# ---------------------------------------------------------------------------
+
+
+def json_dumps(obj: Any, indent: int = 2, ensure_ascii: bool = False) -> str:
+    """ترتيب JSON مُنسَّق."""
+    return json.dumps(obj, indent=indent, ensure_ascii=ensure_ascii)
+
+
+def json_loads(text: str, default: Any = None) -> Any:
+    """فك ترميز JSON مع fallback لقيمة افتراضية."""
+    try:
+        return json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return default
+
+
+# ---------------------------------------------------------------------------
+# Retry decorator (lightweight)
+# ---------------------------------------------------------------------------
+
+
+def retry(
+    attempts: int = 3,
+    delay: float = 0.0,
+    exceptions: Tuple[type, ...] = (Exception,),
+    final: Optional[Callable[[Exception], None]] = None,
+):
+    """دالة زينة لإعادة المحاولة (لا تستخدم في main thread الثقيل)."""
+
+    def decorator(func):
+        def wrapper(*args, **kwargs):
+            last = None
+            for _ in range(attempts):
+                try:
+                    return func(*args, **kwargs)
+                except exceptions as e:
+                    last = e
+            if final:
+                final(last)
+            raise last
+
+        return wrapper
+
+    return decorator
+
+
+def timed(func):
+    """طباعة وقت التنفيذ عند الاستدعاء."""
+    import time
+
+    def wrapper(*args, **kwargs):
+        start = time.perf_counter()
+        result = func(*args, **kwargs)
+        elapsed = time.perf_counter() - start
+        print(f"⏱ {func.__name__}: {elapsed:.4f}s")
+        return result
+
+    return wrapper
+
+
+# ---------------------------------------------------------------------------
+# Dict helpers
+# ---------------------------------------------------------------------------
+
+
+def flatten_dict(
+    d: Dict[str, Any], parent_key: str = "", sep: str = ".", ignore_none: bool = True
+) -> Dict[str, Any]:
+    """تفريغ قاموس مُدرّب إلى مستوى واحد (keys مفصولة بـ sep)."""
+    items: List[Tuple[str, Any]] = []
+    for key, value in d.items():
+        new_key = f"{parent_key}{sep}{key}" if parent_key else key
+        if isinstance(value, dict):
+            items.extend(flatten_dict(value, new_key, sep, ignore_none).items())
+        elif value is None and ignore_none:
+            continue
+        else:
+            items.append((new_key, value))
+    return dict(items)
+
+
+def merge_dicts(
+    *dicts: Dict[str, Any], override: bool = True
+) -> Dict[str, Any]:
+    """دمج عدة قواميس. الإعداد الافتراضي: الأحدث يoverride القديم."""
+    merged: Dict[str, Any] = {}
+    for d in dicts:
+        if not isinstance(d, dict):
+            continue
+        merged.update(d) if override else merged.update({k: v for k, v in d.items() if k not in merged})
+    return merged
+
+
+# ---------------------------------------------------------------------------
+# String chunking
+# ---------------------------------------------------------------------------
+
+
+def chunk_string(text: str, size: int, overlap: int = 0) -> List[str]:
+    """تقسيم نص إلى قطع بحجم محدد مع تداخل اختياري."""
+    if size <= 0:
+        raise ValueError("size must be positive")
+    text = text or ""
+    chunks: List[str] = []
+    start = 0
+    while start < len(text):
+        end = min(start + size, len(text))
+        chunks.append(text[start:end])
+        if overlap <= 0 or end >= len(text):
+            break
+        start += size - overlap
+    return chunks
+
+
+# ---------------------------------------------------------------------------
+# Secret masking
+# ---------------------------------------------------------------------------
+
+
+def mask_secret(value: str, visible: int = 4, mask: str = "*") -> str:
+    """إخفاء جزء من قيمة حساسة (كلمة مرور، Token)."""
+    if not value:
+        return value
+    if len(value) <= visible * 2:
+        return mask * len(value)
+    prefix = value[:visible]
+    suffix = value[-visible:] if visible > 0 else ""
+    middle = mask * (len(value) - visible * 2)
+    return prefix + middle + suffix
+
+
+# ---------------------------------------------------------------------------
+# Parsers
+# ---------------------------------------------------------------------------
+
+
+def parse_int(value: Any, default: int = 0) -> int:
+    """تحليل قيمة إلى int مع fallback."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_float(value: Any, default: float = 0.0) -> float:
+    """تحليل قيمة إلى float مع fallback."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_bool(value: Any, true_vals: Optional[Sequence[str]] = None) -> bool:
+    """تحليل قيمة إلى bool."""
+    if true_vals is None:
+        true_vals = ("true", "1", "yes", "y", "on")
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in true_vals
+    return bool(value)
+
+
+# ---------------------------------------------------------------------------
+# Demo main block (runs when executed directly)
+# ---------------------------------------------------------------------------
+
+
+def _demo():
+    """أمثلة سريعة عند تشغيل الملف مباشرة."""
+    # to_snake / to_camel
+    print("to_snake:", to_snake_case("helloWorld"))
+    print("to_camel:", to_camel_case("hello_world"))
+
+    # slugify
+    print("slugify:", slugify("تطبيق أندرويد جميل"))
+
+    # palindrome
+    print("is_palindrome:", is_palindrome("أ"))
+
+    # word count
+    txt = "مرحبا هذا نص اختبار بعدد الكلمات"
+    print("count_words:", count_words(txt))
+
+    # truncate
+    print("truncate:", truncate("هذا نص طويل جداً للتقليل منه", 20))
+
+    # safe_filename
+    print("safe_filename:", safe_filename("file<name>.txt"))
+
+    # chunk_list
+    nums = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    print("chunk_list:", chunk_list(nums, 3))
+
+    # average / median
+    data = [10, 20, 30, 40, 50]
+    print("average:", average(data))
+    print("median:", median(data))
+
+    # sha256
+    print("sha256_hex:", sha256_hex("test"))
+
+    # mask_secret
+    print("mask_secret:", mask_secret("my-secret-token-12345"))
+
+    # parse_*
+    print("parse_int:", parse_int("42", -1))
+    print("parse_float:", parse_float("3.14", -1.0))
+    print("parse_bool:", parse_bool("yes"))
+
+
+if __name__ == "__main__":
+    _demo()
